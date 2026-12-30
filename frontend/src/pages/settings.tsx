@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { PageHeader } from "@/components/app-shell"
+import { LegalNotice } from "@/components/legal"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -108,12 +109,21 @@ export default function SettingsPage() {
   const [data, setData] = useState<Options | null>(null)
   const [edit, setEdit] = useState<Record<string, Value>>({})
   const [saving, setSaving] = useState(false)
+  const [legal, setLegal] = useState(true) // the notice was confirmed on the server
+  const [agree, setAgree] = useState(false)
+  useEffect(() => void api<{ ok: boolean }>("/api/admin/legal").then((r) => setLegal(r.ok)).catch(() => {}), [])
   useEffect(() => void api<Options>("/api/admin/settings").then(setData).catch((e) => toast.error(e.message)), [])
 
+  const was = (data?.downloads?.download_sources?.value ?? []) as string[]
+  const switchesOn = !legal && ((edit.download_sources ?? []) as string[]).some((s) => !was.includes(s))
   const set = (k: string, v: Value) => setEdit((e) => ({ ...e, [k]: v }))
   const save = async (changes: Record<string, Value>) => {
     setSaving(true)
     try {
+      if (switchesOn && agree) {
+        await post("/api/admin/legal")
+        setLegal(true)
+      }
       setData(await api<Options>("/api/admin/settings", { method: "PUT", body: JSON.stringify(changes) }))
       setEdit((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in changes))))
       toast.success(t("Saved", "Gespeichert"))
@@ -165,15 +175,15 @@ export default function SettingsPage() {
               <CardHeader><CardTitle>{GROUP[g][0]}</CardTitle>{GROUP[g][1] && <CardDescription>{GROUP[g][1]}</CardDescription>}</CardHeader>
               <CardContent className="grid gap-5 sm:grid-cols-2">
                 {Object.entries(data[g]).map(([k, o]) => field(k, o))}
-                {g === "downloads" && <YtDlp />}
+                {g === "downloads" && <><YtDlp /><LegalNotice accepted={agree} onAccept={switchesOn ? setAgree : undefined} /></>}
               </CardContent>
             </Card>
           ))}
           {changed > 0 && (
             <div className="sticky bottom-4 z-10 flex items-center justify-end gap-3 rounded-xl border bg-card p-3 shadow-lg">
-              <span className="mr-auto pl-2 text-sm text-muted-foreground">{t("Not saved yet", "Noch nicht gespeichert")}</span>
+              <span className="mr-auto pl-2 text-sm text-muted-foreground">{switchesOn && !agree ? t("Confirm the legal notice first", "Bestätige zuerst den rechtlichen Hinweis") : t("Not saved yet", "Noch nicht gespeichert")}</span>
               <Button type="button" variant="ghost" onClick={() => setEdit({})}>{t("Discard", "Verwerfen")}</Button>
-              <Button type="submit" disabled={saving}>{saving && <Loader2 className="animate-spin" />} {t("Save", "Speichern")}</Button>
+              <Button type="submit" disabled={saving || (switchesOn && !agree)}>{saving && <Loader2 className="animate-spin" />} {t("Save", "Speichern")}</Button>
             </div>
           )}
         </form>

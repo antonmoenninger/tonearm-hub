@@ -33,6 +33,7 @@ function Row({ s }: { s: Service }) {
         <div className="text-sm text-muted-foreground">{about}</div>
       </div>
       <div className={`max-w-[50%] text-right text-sm break-words ${s.state === "error" ? "text-amber-300" : "text-muted-foreground"}`}>
+        {s.id === "plugin" && s.state !== "ok" && <Link to="/plugin" className="block font-medium text-foreground underline underline-offset-4">{t("Set up", "Einrichten")}</Link>}
         {s.state === "off" ? t("Not set up", "Nicht eingerichtet") : s.detail || t("Connected", "Verbunden")}
       </div>
     </li>

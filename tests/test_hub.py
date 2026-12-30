@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from app import catalog, db, downloader, importer, main, options, plex, ytdlp
+from app import catalog, db, downloader, importer, main, navidrome, options, plex, setup, ytdlp
 from app.config import settings
 
 SONG = {"title": "Take On Me", "artists": ["a-ha"], "album": "Hunting High and Low", "album_artist": "a-ha", "duration": 225,
@@ -103,8 +103,82 @@ def test_downloads_are_off_until_switched_on():
     c = client(admin=True)
     body = {"kind": "track", "spotify_id": "4uLU6hMCjMI75M1A2tKUQC"}
     assert c.post("/api/downloads", json=body).status_code == 409
+    for v in (["ytdlp"], "ytdlp"):  # not before someone has confirmed the legal notice
+        assert c.put("/api/admin/settings", json={"download_sources": v}).status_code == 409
+    assert client(admin=False).post("/api/admin/legal").status_code == 403
+    assert c.post("/api/admin/legal").status_code == 200
     assert c.put("/api/admin/settings", json={"download_sources": ["ytdlp"]}).status_code == 200
     assert c.post("/api/downloads", json=body).status_code == 200
+
+
+def test_first_start(monkeypatch, tmp_path):
+    """A fresh Music Hub gets its Navidrome from the page, once; a restart remembers it."""
+    import httpx
+    made, puts, plugins = [], [], {"on": False}
+
+    def nd(req):
+        p, body = req.url.path, json.loads(req.content or b"{}")
+        if p == "/auth/login":
+            if body["password"] != "right":
+                return httpx.Response(401, json={})
+            return httpx.Response(200, json={"token": "t", "isAdmin": body["username"] == "boss", "username": body["username"]})
+        if p == "/api/user" and req.method == "POST":
+            made.append(body)
+            return httpx.Response(200, json={"id": "1"})
+        if p == "/api/user":
+            return httpx.Response(200, json=[{"userName": "boss", "isAdmin": True}, {"userName": "MusicHub"}])
+        if p.startswith("/api/plugin"):
+            if not plugins["on"]:
+                return httpx.Response(404)
+            if p.endswith("/musichub") and not (tmp_path / "musichub.ndp").exists():
+                return httpx.Response(404)
+            if req.method == "PUT":
+                puts.append(body)
+            return httpx.Response(200, json={"config": '{"intervalMinutes": 5}'})
+        return httpx.Response(404)
+
+    keys = ("nd_url", "nd_user", "nd_pass", "ingest_secret", "session_secret")
+    before = {k: getattr(settings, k) for k in keys}
+    monkeypatch.setattr(navidrome, "_http", httpx.AsyncClient(transport=httpx.MockTransport(nd)))
+    monkeypatch.setattr(setup, "PLUGINS_DIR", tmp_path)
+    monkeypatch.setattr(setup, "PLUGIN_FILE", tmp_path / "source")
+    try:
+        settings.nd_user = settings.nd_pass = settings.ingest_secret = ""
+        c = TestClient(main.app)
+        assert c.get("/api/setup").json()["needed"]
+        body = {"nd_url": "navidrome:4533/", "username": "boss", "password": "right"}
+        assert "Wrong" in c.post("/api/setup", json={**body, "password": "no"}).json()["detail"]
+        assert "not an admin" in c.post("/api/setup", json={**body, "username": "guest"}).json()["detail"]
+        assert not made and settings.nd_user == ""
+        assert c.post("/api/setup", json=body).json() == {"user": "boss", "account": "musichub2"}
+        assert made[0]["isAdmin"] is False and made[0]["password"] == settings.nd_pass and settings.nd_url == "http://navidrome:4533"
+        assert c.get("/api/me").json()["user"] == "boss"
+        assert c.get("/api/setup").json() == {"needed": False}
+        assert c.post("/api/setup", json=body).status_code == 400  # only once
+        assert "right" not in db.kv_get("setup")
+
+        ask = {"username": "boss", "password": "right", "hub_url": "http://musichub:8095"}
+        assert client(admin=False).post("/api/setup/plugin", json=ask).status_code == 403
+        assert c.post("/api/setup/plugin", json=ask).json() == {"state": "off"}
+        plugins["on"] = True
+        assert c.post("/api/setup/plugin", json=ask).json()["state"] == "missing"
+        (tmp_path / "source").write_bytes(b"plugin")
+        assert c.post("/api/setup/plugin", json=ask).json() == {"state": "ok"}
+        assert json.loads(puts[1]["config"]) == {"intervalMinutes": 5, "hubUrl": "http://musichub:8095", "secret": settings.ingest_secret}
+
+        kept = {k: getattr(settings, k) for k in keys}
+        settings.nd_url, settings.nd_user, settings.nd_pass, settings.ingest_secret = "x", "", "", ""
+        monkeypatch.delenv("ND_URL", raising=False)
+        setup.apply()
+        assert {k: getattr(settings, k) for k in keys} == kept
+        settings.nd_user = "from-env"
+        monkeypatch.setenv("ND_ADMIN_USER", "from-env")
+        setup.apply()
+        assert settings.nd_user == "from-env"
+    finally:
+        db.ex("DELETE FROM kv WHERE k='setup'")
+        for k, v in before.items():
+            setattr(settings, k, v)
 
 
 def test_settings_are_for_admins_and_keep_secrets():

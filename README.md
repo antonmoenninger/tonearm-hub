@@ -67,23 +67,37 @@ How data flows:
 
 ## Install
 
-1. Make a normal Navidrome account for Music Hub.
-2. Take `docker-compose.yml`, set the two folders, and write a `.env` beside it:
+You need a Navidrome with an admin account, and Docker.
+
+1. Switch plugins on in Navidrome: add `ND_PLUGINS_ENABLED=true` to its environment and restart it.
+2. Make the folders, so that they belong to you and not to root (the compose file runs as user 1000):
 
    ```sh
-   ND_USER=musichub
-   ND_PASS=…
-   INGEST_SECRET=…     # openssl rand -hex 32
-   SESSION_SECRET=…    # openssl rand -hex 32
+   mkdir -p data /path/to/music/downloads /path/to/navidrome/data/plugins
    ```
-3. `docker compose up -d`, then open port 8095 and sign in with a Navidrome admin account.
-   The downloads folder must also be inside Navidrome's music folder (`ND_DOWNLOAD_PREFIX`).
-4. Plugin: `plugin/build.sh`, copy `plugin/musichub.ndp` to Navidrome's plugins folder, then
-   `navidrome plugin edit musichub --all-users --config '{"hubUrl":"http://musichub:8095","secret":"…"}'`
-   and `navidrome plugin enable musichub`. The secret is `INGEST_SECRET`. Restart Navidrome.
+3. Take `docker-compose.yml`, put in those folders and the name of Navidrome's network, and run
+   `docker compose up -d`.
+4. Open port 8095. The page asks for Navidrome's address and an admin's sign-in, then sets up the account,
+   the download folder and the plugin. It ends with the legal notice; downloads stay off unless you confirm it
+   and switch them on.
 
-Update: `docker compose pull && docker compose up -d`.
+Do this right after starting it: until it is set up, anyone who can open the page can do it.
+
+Music Hub makes its own, normal Navidrome account with a random password. That password and the secrets are kept in
+`data/`, so treat that folder as private. The admin password is used for the setup and not kept. If the plugins folder cannot be
+mounted, the page offers the plugin as a download. "Set up" on the status page opens the plugin step again.
+
+**Update:** `docker compose pull && docker compose up -d`. To update the plugin as well, open its step again from
+`/plugin`.
+
+**Without the page:** set `ND_URL`, `ND_ADMIN_USER`, `ND_ADMIN_PASS`, `INGEST_SECRET` and `SESSION_SECRET` in the environment. They win
+over what the page saved, and with an account set the setup never shows. `app/config.py` lists all of them.
 
 ## Licence
 
-GPL-3.0, see `LICENSE`. Music Hub is not connected to Spotify, Deezer, YouTube, Plex, Sonos or Navidrome.
+MIT, see `LICENSE`: use it, fork it, change it. Two parts of the image come from GPL projects and stay under their
+licence: [mutagen](https://github.com/quodlibet/mutagen) (GPL-2.0-or-later), and the built plugin `musichub.ndp`, which contains
+[Navidrome's plugin kit](https://github.com/navidrome/navidrome) (GPL-3.0). FFmpeg, from `imageio-ffmpeg`, is GPL too. Whoever passes
+the built image on has to follow those licences.
+
+Music Hub is not connected to Spotify, Deezer, YouTube, Plex, Sonos or Navidrome.

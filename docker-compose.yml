@@ -1,4 +1,4 @@
-# Music Hub next to Navidrome. Secrets come from a .env file beside this one (see README.md).
+# Music Hub next to Navidrome. Set the three folders, start it, open port 8095: the page does the rest.
 services:
   music-hub:
     image: ghcr.io/antonmoenninger/tonearm-hub:latest
@@ -9,21 +9,17 @@ services:
       - "8095:8095"
     environment:
       TZ: Europe/Berlin
-      ND_URL: http://navidrome:4533
-      ND_ADMIN_USER: ${ND_USER}             # a normal Navidrome account for Music Hub, no admin rights needed
-      ND_ADMIN_PASS: ${ND_PASS}
-      ND_LIBRARY_ID: "1"
-      ND_DOWNLOAD_PREFIX: downloads         # the downloads folder as Navidrome sees it inside that library
-      INGEST_SECRET: ${INGEST_SECRET}       # the same value as in the Navidrome plugin
-      SESSION_SECRET: ${SESSION_SECRET}
-      # Off unless you switch it on (also possible on the settings page):
-      # DOWNLOAD_SOURCES: ytdlp
-      # ENGINE_URL: http://tonearm-engine:8096
-      # PLEX_URL: http://192.168.1.10:32400
-      # PLEX_TOKEN: ${PLEX_TOKEN}
-      # PLEX_USER_MAP: "1=alice"            # Plex account id = Navidrome user
-      # HUB_LAN_URL: http://192.168.1.10:8095   # Sonos speakers fetch songs here
+      # Sonos speakers, if you have some, fetch songs here:
+      # HUB_LAN_URL: http://192.168.1.10:8095
       # SONOS_SUBNET: 192.168.1.0/24
+      # PLEX_USER_MAP: "1=alice"            # Plex account id = Navidrome user
     volumes:
       - ./data:/data
-      - /path/to/music/downloads:/downloads
+      - /path/to/music/downloads:/downloads           # inside Navidrome's music folder
+      - /path/to/navidrome/data/plugins:/plugins      # so that the page can install the Navidrome plugin
+    networks: [default, navidrome]
+
+networks:
+  navidrome:
+    external: true
+    name: navidrome_default                 # the network Navidrome is in, see `docker network ls`

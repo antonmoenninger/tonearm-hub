@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from starlette.requests import HTTPConnection
 
 from . import (catalog, connect, db, downloader, importer, libindex, lyrics, navidrome, options, plex, proxy, sonos, sonos_calib,
-               stats, suggestions, ytdlp)
+               setup, stats, suggestions, ytdlp)
 from .config import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -37,6 +37,7 @@ SESSION_DAYS = 30
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.conn()
+    setup.apply()
     options.apply()
     importer.init()
     tasks = [asyncio.create_task(c()) for c in (downloader.run_forever, plex.plex_loop, plex.enrich_loop,
@@ -154,6 +155,72 @@ async def me(session: tuple[str, bool] = Depends(_session)):
             "downloads": bool(settings.sources)}
 
 
+# ------------------------------------------------------------------ first start (setup.py)
+class SetupBody(BaseModel):
+    nd_url: str = Field(max_length=300)
+    username: str
+    password: str
+
+
+class PluginBody(BaseModel):
+    username: str
+    password: str
+    hub_url: str = Field(max_length=300)
+
+
+@app.get("/api/setup")
+async def setup_state():
+    return {"needed": setup.needed(), **({"nd_url": settings.nd_url} if setup.needed() else {})}
+
+
+@app.post("/api/setup")
+async def setup_connect(body: SetupBody, response: Response, request: Request):
+    """Open to everyone, but only until Music Hub has its Navidrome."""
+    try:
+        info = await setup.connect(body.nd_url, body.username, body.password)
+    except setup.SetupError as e:
+        raise HTTPException(400, str(e))
+    user = info.get("username") or body.username
+    await navidrome.list_users(info["token"])
+    _set_session(response, request.headers, request.url.scheme, user, True)
+    return {"user": user, "account": settings.nd_user}
+
+
+@app.get("/api/setup/folder")
+async def setup_folder(user: str = Depends(admin_user)):
+    return {"libraries": await setup.libraries(), "folder_ok": setup.folder_ok(), "path": str(settings.download_dir),
+            "nd_library_id": settings.nd_library_id, "nd_download_prefix": settings.nd_download_prefix}
+
+
+@app.post("/api/setup/plugin")
+async def setup_plugin(body: PluginBody, user: str = Depends(admin_user)):
+    try:
+        return await setup.plugin(body.username, body.password, body.hub_url)
+    except setup.SetupError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, _plain(e))
+
+
+@app.get("/api/setup/musichub.ndp")
+async def setup_plugin_file(user: str = Depends(admin_user)):
+    if not setup.PLUGIN_FILE.is_file():
+        raise HTTPException(404, "this Music Hub was built without the plugin")
+    return FileResponse(setup.PLUGIN_FILE, media_type="application/octet-stream", filename="musichub.ndp")
+
+
+@app.get("/api/admin/legal")
+async def legal(user: str = Depends(admin_user)):
+    return {"ok": setup.legal_ok()}
+
+
+@app.post("/api/admin/legal")
+async def legal_accept(user: str = Depends(admin_user)):
+    setup.accept_legal(user)
+    log.info("legal notice confirmed by %s", user)
+    return {"ok": True}
+
+
 # ------------------------------------------------------------------ server settings (admins)
 @app.get("/api/admin/settings")
 async def get_settings(user: str = Depends(admin_user)):
@@ -163,6 +230,9 @@ async def get_settings(user: str = Depends(admin_user)):
 @app.put("/api/admin/settings")
 async def put_settings(changes: dict, user: str = Depends(admin_user)):
     try:
+        wanted = options._clean("download_sources", changes.get("download_sources") or [])
+        if set(wanted) - set(settings.download_sources) and not setup.legal_ok():
+            raise HTTPException(409, "Confirm the legal notice first")
         options.save(changes)
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))

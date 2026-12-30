@@ -1,5 +1,17 @@
 # Music Hub
 
+> [!WARNING]
+> **Legal notice: downloading music can be illegal where you live.**
+> Music Hub can download songs. Whether you may do that depends on the law of your country and on the song.
+> Downloading copyrighted music without permission is illegal in many countries, and it can break the terms
+> of YouTube, Spotify, Deezer and others.
+>
+> - **Every download source is off** until the owner of a server switches one on. Everything else works without.
+> - Only download what you have the right to: your own music, freely licensed music, or music whose rights
+>   holder allows it.
+> - Whoever runs a server and whoever downloads is responsible for it, not the authors of this software.
+> - This is not legal advice, and the software comes without any warranty (see `LICENSE`).
+
 The server behind [Tonearm](https://github.com/antonmoenninger/tonearm-player), for a Navidrome library
 (and Plex, if you have it):
 

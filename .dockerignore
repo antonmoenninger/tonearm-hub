@@ -1,0 +1,7 @@
+.git
+static
+frontend/node_modules
+plugin/.pdk
+**/__pycache__
+tests/
+requirements-dev.txt

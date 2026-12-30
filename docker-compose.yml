@@ -1,0 +1,29 @@
+# Music Hub next to Navidrome. Secrets come from a .env file beside this one (see README.md).
+services:
+  music-hub:
+    image: ghcr.io/antonmoenninger/tonearm-hub:latest
+    container_name: musichub
+    restart: unless-stopped
+    user: "1000:1000"                       # who the downloaded files belong to
+    ports:
+      - "8095:8095"
+    environment:
+      TZ: Europe/Berlin
+      ND_URL: http://navidrome:4533
+      ND_ADMIN_USER: ${ND_USER}             # a normal Navidrome account for Music Hub, no admin rights needed
+      ND_ADMIN_PASS: ${ND_PASS}
+      ND_LIBRARY_ID: "1"
+      ND_DOWNLOAD_PREFIX: downloads         # the downloads folder as Navidrome sees it inside that library
+      INGEST_SECRET: ${INGEST_SECRET}       # the same value as in the Navidrome plugin
+      SESSION_SECRET: ${SESSION_SECRET}
+      # Off unless you switch it on (also possible on the settings page):
+      # DOWNLOAD_SOURCES: ytdlp
+      # ENGINE_URL: http://tonearm-engine:8096
+      # PLEX_URL: http://192.168.1.10:32400
+      # PLEX_TOKEN: ${PLEX_TOKEN}
+      # PLEX_USER_MAP: "1=alice"            # Plex account id = Navidrome user
+      # HUB_LAN_URL: http://192.168.1.10:8095   # Sonos speakers fetch songs here
+      # SONOS_SUBNET: 192.168.1.0/24
+    volumes:
+      - ./data:/data
+      - /path/to/music/downloads:/downloads

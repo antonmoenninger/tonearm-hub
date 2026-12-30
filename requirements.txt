@@ -1,0 +1,12 @@
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+httpx==0.28.1
+mutagen==1.47.0
+lameenc==1.8.1
+numpy==2.2.6
+# download source "ytdlp" (deno runs YouTube's player code for yt-dlp)
+yt-dlp==2026.12.12
+yt-dlp-ejs==0.9.0
+deno==2.9.10
+ytmusicapi==1.12.5
+imageio-ffmpeg==0.8.2
